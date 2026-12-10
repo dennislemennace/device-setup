@@ -58,11 +58,25 @@ async function send(text) {
   await writer.write(enc.encode(text));
 }
 
-async function sendBytes(bytes, bar) {
+/** After "@put": true once the T-Deck says "put: ready" (it is reading), false if it refuses. Software from
+ *  before December 2026 says nothing: the file then goes after 3 s, as it used to. */
+async function readyToSend(ready) {
+  const lines = await ready.catch(() => null);
+  return !lines || lines.at(-1).startsWith("put: ready");
+}
+
+// Route and voice packs go at most this many bytes a second: the T-Deck reads them from a small queue,
+// and at the cable's full speed it falls behind and loses bytes (a 2.8 MB pack failed at about 2.1 MB).
+const PACK_RATE = 200000;
+
+async function sendBytes(bytes, bar, rate = 0) {
   bar.hidden = false;
+  const start = performance.now();
   for (let i = 0; i < bytes.length; i += CHUNK) {
     await writer.write(bytes.subarray(i, i + CHUNK));
     bar.value = Math.round((100 * Math.min(i + CHUNK, bytes.length)) / bytes.length);
+    const ahead = rate ? ((i + CHUNK) / rate) * 1000 - (performance.now() - start) : 0;
+    if (ahead > 0) await new Promise((r) => setTimeout(r, ahead));
   }
 }
 
@@ -285,10 +299,15 @@ async function sendPack() {
   bar.value = 0;
   try {
     const p = collect(["put:", "ride:"], startsWithAny("ride: route pack", "ride: no", "ride: saved", "put: rejected", "put: timed", "put: CRC", "put: write", "put: no"), 240000);
+    const ready = collect(["put:"], startsWithAny("put: ready", "put: rejected", "put: no"), 3000);
     await send(`@put ${PACK_FILES[kind]} ${bytes.length} ${crc32(bytes).toString(16).padStart(8, "0")}\n`);
-    await new Promise((r) => setTimeout(r, 100));
+    if (!(await readyToSend(ready))) {
+      p.catch(() => {});  // nothing more will come for it
+      result("pack-result", "The T-Deck could not take the route pack (too big, or no room). Nothing was sent.", false);
+      return;
+    }
     status("Sending the route pack. Keep the T-Deck plugged in.");
-    await sendBytes(bytes, bar);
+    await sendBytes(bytes, bar, PACK_RATE);
     status("Sent. The T-Deck is checking and loading the route pack (up to a minute)…");
     const lines = await p;
     const loaded = lines.find((l) => l.startsWith("ride: route pack ok"));
@@ -333,10 +352,15 @@ async function sendVoice() {
     const put = collect(["put:"], startsWithAny("put: ok", "put: rejected", "put: timed", "put: CRC", "put: write", "put: no"), 240000);
     const said = collect(["voice:"], startsWithAny("voice: ready", "voice: voice pack refused"), 300000);
     said.catch(() => null);
+    const ready = collect(["put:"], startsWithAny("put: ready", "put: rejected", "put: no"), 3000);
     await send(`@put ${VOICE_FILE} ${bytes.length} ${crc32(bytes).toString(16).padStart(8, "0")}\n`);
-    await new Promise((r) => setTimeout(r, 100));
+    if (!(await readyToSend(ready))) {
+      put.catch(() => {});  // nothing more will come for it
+      result("voice-result", "The T-Deck could not take the voice pack (too big, or no room). Nothing was sent.", false);
+      return;
+    }
     status("Sending the voice pack. Keep the T-Deck plugged in.");
-    await sendBytes(bytes, bar);
+    await sendBytes(bytes, bar, PACK_RATE);
     status("Sent. The T-Deck is checking the voice pack…");
     const lines = await put;
     if (!lines.some((l) => l.startsWith("put: ok"))) {
