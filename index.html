@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device setup</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="setup.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Device setup</h1>
+    <p class="lead">Update the device's software, send it a new route pack, and back up its settings. Plug the T-Deck into this computer with a USB cable first.</p>
+
+    <p id="unsupported" class="warning" hidden>This page needs Chrome or Microsoft Edge on a computer. Other browsers cannot talk to the T-Deck over USB.</p>
+
+    <p id="status" class="status" role="status" aria-live="polite">Not connected.</p>
+
+    <section aria-labelledby="h-connect">
+      <h2 id="h-connect">1. Connect</h2>
+      <p>Choose the T-Deck in the list your browser shows. It may restart when it connects; that takes up to a minute.</p>
+      <div class="actions">
+        <button id="connect" type="button">Connect to the T-Deck</button>
+        <button id="disconnect" type="button" disabled>Disconnect</button>
+      </div>
+      <dl id="device" hidden>
+        <dt>Software version</dt><dd id="d-version"></dd>
+        <dt>Built on</dt><dd id="d-built"></dd>
+        <dt>Bus timetable</dt><dd id="d-pack"></dd>
+        <dt>Coach timetable</dt><dd id="d-coach"></dd>
+        <dt>Updates accepted from</dt><dd id="d-keys"></dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="h-update">
+      <h2 id="h-update">2. Update the software</h2>
+      <p>Choose an update file (ending <code>.bcup</code>). The T-Deck checks that it is signed and meant for it before changing anything. Its settings, favourites and route pack are kept.</p>
+      <label for="fw-file">Update file</label>
+      <input id="fw-file" type="file" accept=".bcup">
+      <p id="fw-about" class="about"></p>
+      <label class="check"><input id="fw-older" type="checkbox"> Allow an older version (to go back on purpose)</label>
+      <div class="actions"><button id="fw-send" type="button" disabled>Install the update</button></div>
+      <progress id="fw-progress" max="100" value="0" hidden aria-label="Update progress"></progress>
+      <p id="fw-result" class="result"></p>
+    </section>
+
+    <section aria-labelledby="h-pack">
+      <h2 id="h-pack">3. Send a route pack</h2>
+      <p>Route packs hold the timetable and the routes (ending <code>.bcpk</code>). The T-Deck checks a new pack before using it, and keeps the old one if it is damaged.</p>
+      <p>It keeps two: one for buses and one for coaches. Which one it follows is set on the T-Deck: Options (key <kbd>o</kbd>), "Travelling by".</p>
+      <label for="pack-file">Route pack file</label>
+      <input id="pack-file" type="file" accept=".bcpk">
+      <fieldset>
+        <legend>Which timetable is it?</legend>
+        <label class="check"><input id="pack-kind-bus" type="radio" name="pack-kind" value="bus" checked> Buses (the area pack)</label>
+        <label class="check"><input id="pack-kind-coach" type="radio" name="pack-kind" value="coach"> Coaches</label>
+      </fieldset>
+      <div class="actions"><button id="pack-send" type="button" disabled>Send the route pack</button></div>
+      <progress id="pack-progress" max="100" value="0" hidden aria-label="Route pack progress"></progress>
+      <p id="pack-result" class="result"></p>
+    </section>
+
+    <section aria-labelledby="h-backup">
+      <h2 id="h-backup">4. Back up and restore settings</h2>
+      <p>A backup holds the T-Deck's settings, favourite stops and named places, and your own line for the driver. It does not hold Wi-Fi details. Keep it somewhere private: it shows the places you go.</p>
+      <div class="actions"><button id="backup" type="button" disabled>Save a backup</button></div>
+      <label for="restore-file">Backup file to restore</label>
+      <input id="restore-file" type="file" accept=".json,application/json">
+      <div class="actions"><button id="restore" type="button" disabled>Restore this backup</button></div>
+      <p id="backup-result" class="result"></p>
+    </section>
+
+    <details>
+      <summary>Messages from the T-Deck</summary>
+      <pre id="log" tabindex="0" aria-label="Messages from the T-Deck"></pre>
+    </details>
+  </main>
+</body>
+</html>
