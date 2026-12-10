@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import {
   backupFromLines, buildDate, crc32, explainUpdateReply, HEADER_SIZE, LineReader, MAX_COMMAND, parseInfo,
-  readUpdateHeader, restoreCommands, PACK_FILES, guessPackKind, packSizes,
+  readUpdateHeader, restoreCommands, PACK_FILES, guessPackKind, packSizes, parseVoice, voiceSummary, VOICE_FILE,
 } from "../protocol.js";
 
 // The update-file manifest the device's own tests share.
@@ -91,4 +91,20 @@ test("route packs: the bus and coach packs by name, and both sizes from @ls", ()
   assert.deepEqual(packSizes(ls), { bus: 2883584, coach: 34816 });
   assert.deepEqual(packSizes(["ls: pack.bcpk 10", "ls: free 9 KB"]), { bus: 10, coach: 0 });
   assert.deepEqual(packSizes(["ls: pack.bcpk.part 10"]), { bus: 0, coach: 0 });  // a half-written one is not a pack
+});
+
+test("the voice pack: @voice read, and whether every stop in the route pack can be said", () => {
+  assert.equal(VOICE_FILE, "voice.bcvp");
+  const all = parseVoice("voice: ready, 1717 clips, voice bf_emma, 10 kbit/s, made 2026-12-10 (checked in 478 ms); every name in the route pack has a clip");
+  assert.deepEqual(all, { ready: true, clips: 1717, voice: "bf_emma", kbps: 10, made: "2026-12-10", missing: 0 });
+  assert.equal(voiceSummary(all), "1,717 clips, 10 kbit/s, made 2026-12-10; every stop in its route pack can be said");
+  const some = parseVoice("voice: ready, 1717 clips, voice bf_emma, 10 kbit/s, made 2026-12-10 (checked in 478 ms); 3 names in the route pack with no clip (make the voice pack again); speaking");
+  assert.equal(some.missing, 3);
+  assert.match(voiceSummary(some), /3 names in its route pack cannot be said yet: make the voice pack again$/);
+  assert.equal(parseVoice("voice: ready, 9 clips, voice x, 8 kbit/s, made 2026-12-01 (checked in 3 ms); 1 name in the route pack with no clip").missing, 1);
+  assert.equal(parseVoice("voice: ready, 9 clips, voice x, 8 kbit/s, made 2026-12-01 (checked in 3 ms)").missing, null);  // no route pack loaded
+  assert.equal(voiceSummary(parseVoice("voice: no voice pack (send voice.bcvp)")), "None yet");
+  assert.equal(voiceSummary(null), "None yet");
+  assert.equal(voiceSummary(parseVoice("voice: voice pack refused: Crc")), "Not usable (voice pack refused: Crc)");
+  assert.equal(parseVoice("ride: route pack ok"), null);
 });

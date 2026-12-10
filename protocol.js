@@ -156,3 +156,32 @@ export function packSizes(lines) {
   }
   return sizes;
 }
+
+// --- Voice pack ----------------------------------------------------------------------------------
+// The spoken words (ending .bcvp): one on the T-Deck at a time. Its "@voice" answer says what it holds
+// and whether every name in the route pack it follows has a clip (stops are added and renamed).
+export const VOICE_FILE = "voice.bcvp";
+
+/** "@voice"'s answer, read; null for a line that is not one. `missing`: the route pack's names with no
+ *  clip (0 when every one has one, null when the T-Deck did not say). */
+export function parseVoice(line) {
+  const s = String(line ?? "").trim();
+  if (!s.startsWith("voice: ")) return null;
+  const m = /^voice: ready, (\d+) clips, voice (\S+), (\d+) kbit\/s, made (\S+)/.exec(s);
+  if (!m) return { ready: false, text: s.slice(7) };
+  const miss = /; (\d+) names? in the route pack with no clip/.exec(s);
+  return {
+    ready: true, clips: Number(m[1]), voice: m[2], kbps: Number(m[3]), made: m[4],
+    missing: miss ? Number(miss[1]) : s.includes("every name in the route pack has a clip") ? 0 : null,
+  };
+}
+
+/** What the page shows for the T-Deck's voice. */
+export function voiceSummary(v) {
+  if (!v || (!v.ready && v.text.startsWith("no voice pack"))) return "None yet";
+  if (!v.ready) return `Not usable (${v.text})`;
+  let s = `${v.clips.toLocaleString("en-GB")} clips, ${v.kbps} kbit/s, made ${v.made}`;
+  if (v.missing === 0) s += "; every stop in its route pack can be said";
+  else if (v.missing) s += `; ${v.missing} name${v.missing === 1 ? "" : "s"} in its route pack cannot be said yet: make the voice pack again`;
+  return s;
+}

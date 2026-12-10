@@ -2,7 +2,7 @@
 // tools use; protocol.js holds everything node can test.
 import {
   backupFromLines, buildDate, crc32, explainUpdateReply, guessPackKind, HEADER_SIZE, LineReader, PACK_FILES, packSizes,
-  parseInfo, readUpdateHeader, restoreCommands,
+  parseInfo, parseVoice, readUpdateHeader, restoreCommands, VOICE_FILE, voiceSummary,
 } from "./protocol.js";
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +14,7 @@ let writer = null;
 let busy = false;
 let device = null;      // parseInfo() of the T-Deck's @info
 let packs = { bus: 0, coach: 0 };  // sizes of the bus and coach packs on the T-Deck, 0 if none
+let voice = null;       // parseVoice() of its "@voice"; null if none or not answered
 let trial = false;      // a new firmware is proving itself: do not disconnect
 const waiters = new Set();
 
@@ -111,6 +112,9 @@ async function waitUntilReady() {
   if (await booting) {
     status("The T-Deck is starting. This takes up to a minute…");
     await collect(["ride:"], startsWithAny("ride: route pack", "ride: no"), 90000).catch(() => null);
+    // Then it checks its voice pack, reading nothing meanwhile: wait for its "voice:" line (a T-Deck
+    // from before the voice has none, so not for long).
+    await collect(["voice:"], startsWithAny("voice:"), 10000).catch(() => null);
   }
 }
 
@@ -127,6 +131,12 @@ async function askPack() {
   return packSizes(await p.catch(() => []));
 }
 
+async function askVoice() {
+  const p = collect(["voice:"], startsWithAny("voice:"), 5000);
+  await send("@voice\n");
+  return parseVoice((await p).at(-1));
+}
+
 function showDevice() {
   $("device").hidden = !device;
   if (!device) return;
@@ -134,6 +144,7 @@ function showDevice() {
   $("d-built").textContent = buildDate(device.build);
   $("d-pack").textContent = packs.bus ? `On the T-Deck (${mb(packs.bus)})` : "None yet";
   $("d-coach").textContent = packs.coach ? `On the T-Deck (${mb(packs.coach)})` : "None yet";
+  $("d-voice").textContent = voiceSummary(voice);
   $("d-keys").textContent = device.keys.length ? device.keys.map((k) => (k === "pc" ? "the owner's computer" : k === "ci" ? "the project's release builds" : k)).join(", ") : "nobody";
 }
 
@@ -161,6 +172,7 @@ async function connect() {
     await waitUntilReady();
     device = await askInfo();
     packs = await askPack();
+    voice = await askVoice().catch(() => null);  // software from before speech does not answer
     showDevice();
     status(`Connected to the T-Deck, software version ${device.version}.`);
   } catch {
@@ -299,6 +311,57 @@ async function sendPack() {
   }
 }
 
+// --- Voice pack --------------------------------------------------------------------------------
+async function sendVoice() {
+  const f = $("voice-file").files[0];
+  if (!f || !port || busy) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (new TextDecoder("ascii").decode(bytes.subarray(0, 4)) !== "BCVP") {
+    result("voice-result", "This file is not a voice pack.", false);
+    return;
+  }
+  setBusy(true);
+  result("voice-result", "");
+  const bar = $("voice-progress");
+  bar.value = 0;
+  try {
+    // One voice pack fits beside the route packs, and a new one is saved beside the old before it
+    // replaces it: the old one is taken off first. (Older software does not know the command.)
+    const removed = collect(["voice:"], startsWithAny("voice: removed", "voice: no voice pack", "voice: could not"), 10000);
+    await send("@voice-remove\n");
+    await removed.catch(() => null);
+    const put = collect(["put:"], startsWithAny("put: ok", "put: rejected", "put: timed", "put: CRC", "put: write", "put: no"), 240000);
+    const said = collect(["voice:"], startsWithAny("voice: ready", "voice: voice pack refused"), 300000);
+    said.catch(() => null);
+    await send(`@put ${VOICE_FILE} ${bytes.length} ${crc32(bytes).toString(16).padStart(8, "0")}\n`);
+    await new Promise((r) => setTimeout(r, 100));
+    status("Sending the voice pack. Keep the T-Deck plugged in.");
+    await sendBytes(bytes, bar);
+    status("Sent. The T-Deck is checking the voice pack…");
+    const lines = await put;
+    if (!lines.some((l) => l.startsWith("put: ok"))) {
+      result("voice-result", "The T-Deck did not accept the voice pack. It has no voice until one is sent.", false);
+      return;
+    }
+    const answer = await Promise.race([said, new Promise((r) => setTimeout(() => r(null), 20000))]).catch(() => null);
+    voice = answer ? parseVoice(answer.at(-1)) : null;
+    showDevice();
+    if (!answer) {
+      result("voice-result", "Saved, but the T-Deck said nothing about it: its software may be too old to speak. Update it first.", false);
+    } else if (voice?.ready) {
+      result("voice-result", `The T-Deck has the new voice: ${voiceSummary(voice)}.`, voice.missing ? null : true);
+    } else {
+      result("voice-result", "The T-Deck refused the voice pack (it may be damaged). It has no voice until a good one is sent.", false);
+    }
+  } catch {
+    result("voice-result", "The T-Deck stopped answering. Check the cable and try again.", false);
+  } finally {
+    status(port ? "Connected." : "");
+    bar.hidden = true;
+    setBusy(false);
+  }
+}
+
 // --- Backup and restore ------------------------------------------------------------------------
 async function saveBackup() {
   if (!port || busy) return;
@@ -362,6 +425,7 @@ function refresh() {
   $("disconnect").disabled = !port || busy;
   $("fw-send").disabled = !ready || !fwFile;
   $("pack-send").disabled = !ready || !$("pack-file").files.length;
+  $("voice-send").disabled = !ready || !$("voice-file").files.length;
   $("backup").disabled = !ready;
   $("restore").disabled = !ready || !$("restore-file").files.length;
 }
@@ -381,6 +445,8 @@ $("pack-file").addEventListener("change", () => {
   refresh();
 });
 $("pack-send").addEventListener("click", sendPack);
+$("voice-file").addEventListener("change", refresh);
+$("voice-send").addEventListener("click", sendVoice);
 $("backup").addEventListener("click", saveBackup);
 $("restore-file").addEventListener("change", refresh);
 $("restore").addEventListener("click", restoreBackup);
