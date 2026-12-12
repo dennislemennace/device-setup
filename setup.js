@@ -3,6 +3,7 @@
 import {
   backupFromLines, buildDate, crc32, explainUpdateReply, guessPackKind, HEADER_SIZE, LineReader, PACK_FILES, packSizes,
   parseInfo, parseVoice, readUpdateHeader, restoreCommands, VOICE_FILE, voiceSummary,
+  fileSize,
 } from "./protocol.js";
 
 const $ = (id) => document.getElementById(id);
@@ -30,7 +31,6 @@ function log(line) {
   pre.textContent += line + "\n";
   if (pre.textContent.length > 30000) pre.textContent = pre.textContent.slice(-20000);
 }
-const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
 
 // --- Serial link -------------------------------------------------------------------------------
 function onLine(line) {
@@ -68,6 +68,10 @@ async function readyToSend(ready) {
 // Route and voice packs go at most this many bytes a second: the T-Deck reads them from a small queue,
 // and at the cable's full speed it falls behind and loses bytes (a 2.8 MB pack failed at about 2.1 MB).
 const PACK_RATE = 200000;
+// Updates too (2026-12-12): sent from Chrome at full speed, a signed update failed with "fw: failed
+// timeout" every time, the T-Deck writing flash as it reads; put_fw.py gets through at about
+// 140 KB/s. 120 KB/s keeps under that: about 25 s for a 3 MB update.
+const FW_RATE = 120000;
 
 async function sendBytes(bytes, bar, rate = 0) {
   bar.hidden = false;
@@ -156,8 +160,8 @@ function showDevice() {
   if (!device) return;
   $("d-version").textContent = device.version + (device.onTrial ? " (checking itself after an update)" : "");
   $("d-built").textContent = buildDate(device.build);
-  $("d-pack").textContent = packs.bus ? `On the T-Deck (${mb(packs.bus)})` : "None yet";
-  $("d-coach").textContent = packs.coach ? `On the T-Deck (${mb(packs.coach)})` : "None yet";
+  $("d-pack").textContent = packs.bus ? `On the T-Deck (${fileSize(packs.bus)})` : "None yet";
+  $("d-coach").textContent = packs.coach ? `On the T-Deck (${fileSize(packs.coach)})` : "None yet";
   $("d-voice").textContent = voiceSummary(voice);
   $("d-keys").textContent = device.keys.length ? device.keys.map((k) => (k === "pc" ? "the owner's computer" : k === "ci" ? "the project's release builds" : k)).join(", ") : "nobody";
 }
@@ -254,7 +258,7 @@ async function installUpdate() {
     if (!reply.startsWith("fw: header ok")) throw new Error(explainUpdateReply(reply) ?? reply);
     status("Sending the update. Keep the T-Deck plugged in and this page open.");
     p = collect(["fw:"], startsWithAny("fw: ok", "fw: failed"), 240000);
-    await sendBytes(bytes.subarray(HEADER_SIZE), bar);
+    await sendBytes(bytes.subarray(HEADER_SIZE), bar, FW_RATE);
     reply = (await p).at(-1);
     if (!reply.startsWith("fw: ok")) throw new Error(explainUpdateReply(reply) ?? reply);
     // The new software runs on trial and keeps itself only after about 35 s of working normally.

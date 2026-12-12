@@ -19,6 +19,7 @@
     <section aria-labelledby="h-connect">
       <h2 id="h-connect">1. Connect</h2>
       <p>Choose the T-Deck in the list your browser shows. It may restart when it connects; that takes up to a minute.</p>
+      <p>On Linux with Chrome installed from Flatpak the list may say "No compatible devices found": Chrome there cannot see USB devices until it is allowed to, once, with <code>flatpak override --user --filesystem=/run/udev:ro com.google.Chrome</code> in a terminal. Then restart Chrome.</p>
       <div class="actions">
         <button id="connect" type="button">Connect to the T-Deck</button>
         <button id="disconnect" type="button" disabled>Disconnect</button>

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   backupFromLines, buildDate, crc32, explainUpdateReply, HEADER_SIZE, LineReader, MAX_COMMAND, parseInfo,
   readUpdateHeader, restoreCommands, PACK_FILES, guessPackKind, packSizes, parseVoice, voiceSummary, VOICE_FILE,
+  fileSize,
 } from "../protocol.js";
 
 // The update-file manifest the device's own tests share.
@@ -107,4 +108,12 @@ test("the voice pack: @voice read, and whether every stop in the route pack can 
   assert.equal(voiceSummary(null), "None yet");
   assert.equal(voiceSummary(parseVoice("voice: voice pack refused: Crc")), "Not usable (voice pack refused: Crc)");
   assert.equal(parseVoice("ride: route pack ok"), null);
+});
+
+test("sizes: small packs in KB, so a 34 KB coach pack is not shown as 0.0 MB", () => {
+  assert.equal(fileSize(34205), "34 KB");
+  assert.equal(fileSize(300), "1 KB");
+  assert.equal(fileSize(999_499), "999 KB");
+  assert.equal(fileSize(2_808_800), "2.8 MB");
+  assert.equal(fileSize(1_000_000), "1.0 MB");
 });

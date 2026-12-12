@@ -139,6 +139,11 @@ export function restoreCommands(backup) {
 // --- Route packs ---------------------------------------------------------------------------------
 // The T-Deck holds the area pack and the coach pack, and follows the one "Travelling by" chooses
 // (its Options, key o). A pack sent under the other name is saved for later.
+/** A file's size for people: under 1 MB in whole KB (a 34 KB coach pack read "0.0 MB"), else MB to one place. */
+export function fileSize(bytes) {
+  return bytes < 999_500 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
 export const PACK_FILES = Object.freeze({ bus: "pack.bcpk", coach: "coaches.bcpk" });
 
 /** The kind a file's name suggests ("bus" or "coach"): packgen's coach packs are named coaches*.bcpk. */
